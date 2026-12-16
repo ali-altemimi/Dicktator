@@ -1,7 +1,9 @@
 mod audio;
 mod config;
+mod controller;
 mod draft;
 mod engine;
+mod headless;
 mod hotkeys;
 mod models;
 mod overlay;
@@ -9,8 +11,10 @@ mod sound;
 mod stt;
 mod text;
 mod tray;
+mod typer;
 
 use config::{Config, Settings};
+use controller::Controller;
 use engine::{Command, Engine, Host, Snapshot, Status};
 use hotkeys::HotkeyStatus;
 use serde::Serialize;
@@ -106,6 +110,9 @@ fn apply_settings(app: &AppHandle, settings: Settings) {
     if let Some(engine) = app.try_state::<Engine>() {
         engine.configure(Config::from_settings(&settings));
     }
+    if let Some(controller) = app.try_state::<Controller>() {
+        controller.set_binding(&settings.controller_buttons, settings.controller_mode);
+    }
     let hotkey_status = hotkeys::apply(app, &settings);
     *shared.hotkeys.lock().unwrap() = hotkey_status;
     overlay::set_position(app, settings.overlay_position);
@@ -151,6 +158,18 @@ fn get_hotkey_status(shared: tauri::State<'_, Shared>) -> HotkeyStatus {
 }
 
 #[tauri::command]
+fn controller_state(controller: tauri::State<'_, Controller>) -> controller::State {
+    controller.state()
+}
+
+/// While on, button presses go to the settings window (`controller-buttons`
+/// events) instead of recording, so the user can pick new ones.
+#[tauri::command]
+fn controller_listen(controller: tauri::State<'_, Controller>, on: bool) {
+    controller.set_listening(on);
+}
+
+#[tauri::command]
 fn send_command(app: AppHandle, command: String) -> Result<(), String> {
     run_command(&app, &command).then_some(()).ok_or_else(|| format!("Unknown command {command:?}"))
 }
@@ -180,7 +199,12 @@ fn environment(shared: tauri::State<'_, Shared>) -> Environment {
     let config = Config::from_settings(&shared.settings.lock().unwrap());
     Environment {
         wayland: hotkeys::is_wayland(),
-        exe: std::env::current_exe().unwrap_or_else(|_| "dictator".into()),
+        // Inside an AppImage, current_exe() is in a temporary mount; the
+        // AppImage file itself is what other programs should run.
+        exe: std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok())
+            .unwrap_or_else(|| "dictator".into()),
         settings_file: Settings::path(),
         model_found: config.model.is_file(),
         draft_dir: config.draft_dir,
@@ -286,6 +310,11 @@ fn run_cli(app: &AppHandle, args: &[String]) {
     }
 }
 
+/// `dictator --headless [-- game command]`: see [`headless`].
+pub fn run_headless(game: &[String]) -> i32 {
+    headless::run(game)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let settings_path = Settings::path();
@@ -321,6 +350,8 @@ pub fn run() {
             download_model,
             cancel_download,
             use_model,
+            controller_state,
+            controller_listen,
         ])
         .on_window_event(|window, event| {
             // Closing the settings window hides it; the app lives in the tray.
@@ -335,6 +366,13 @@ pub fn run() {
             let _ = app.state::<Shared>().tray.set(tray::create(handle, settings.overlay_enabled)?);
             let engine = Engine::spawn(Config::from_settings(&settings), TauriHost { app: handle.clone() })?;
             app.manage(engine);
+            let (commands, buttons) = (handle.clone(), handle.clone());
+            app.manage(Controller::start(
+                move |c| commands.state::<Engine>().send(c),
+                move |held| {
+                    let _ = buttons.emit("controller-buttons", held);
+                },
+            ));
             apply_settings(handle, settings.clone());
 
             // Show settings on first run, or if the model is missing, so a new

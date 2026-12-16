@@ -8,7 +8,8 @@ into your doc when you're done.
 
 - Fully local: speech-to-text runs on your GPU (whisper.cpp), nothing leaves your machine
 - Click-through overlay that sits above fullscreen (borderless) games
-- Windows and Linux (including Wayland/Hyprland); macOS later
+- Windows and Linux (including Wayland/Hyprland and the Steam Deck); macOS later
+- Types straight into game chat if you'd rather talk to your guild than write a doc
 
 **Status:** early development. Works end to end on Linux/Wayland. The Windows build
 hasn't been tested yet.
@@ -61,6 +62,43 @@ Downloads are checked against pinned SHA-256 hashes. The first "on" on a new
 machine can take ~20 s while the GPU driver compiles shaders. After that it takes about 2 s.
 
 The tray icon shows the state: grey when off, a red dot while listening, a yellow dot while busy.
+
+### Typing into game chat
+
+In settings, under "Where the text goes", pick the game's chat instead of the
+draft. When you stop talking, Dictator presses Enter to open the chat box and
+types what you said. By default it leaves the message there for you to check and
+send. Turn on "Send it straight away" to have it press Enter for you.
+
+With channel words on, the first word picks the channel: "guild, anyone up for
+a dungeon?" becomes `/g Anyone up for a dungeon?`. The words are guild, officer,
+party, raid, say, yell, reply, and "whisper Name" (or "tell Name"). Channel
+words can be turned off.
+
+On Linux, typing goes through a virtual keyboard (`/dev/uinput`). Steam's udev
+rules give you access to it; without Steam, add yourself to the `input` group.
+It types with a US keyboard layout and drops accents. On Windows it can't type
+into a game that runs as administrator.
+
+### Steam Deck
+
+The Deck's Game Mode has no tray, keyboard shortcuts never leave the game, and
+only the game is drawn, so the overlay can't show either. Dictator handles that
+with a controller button and a headless mode:
+
+1. In Desktop Mode, run the AppImage, download a model (Small is a good fit
+   next to a game on the Deck's GPU), choose game chat, and under Controller
+   click Set and press the button you want to talk with. Hold two buttons
+   together for a combo. Steam still sends that button's own binding to the
+   game, so set it to nothing in the game's controller layout.
+2. In Steam, add this to the game's launch options:
+   `/home/deck/Applications/Dictator.AppImage --headless -- %command%`
+   (use wherever you saved the AppImage).
+
+Dictator then starts and stops with the game. It loads the model at launch and
+plays a rising chime when it's ready. Hold the button and talk; let go and the
+message is typed into chat. It reads the controller next to Steam without
+taking it over.
 
 ## Development
 

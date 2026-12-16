@@ -37,6 +37,35 @@ Use borderless / windowed fullscreen. Exclusive fullscreen hides the overlay.
       Dictator may need to as well. Note it if so.
 - [ ] No noticeable FPS drop while on and idle.
 
+## Game chat
+
+Pick "the game's chat" under "Where the text goes". Stand somewhere safe: if
+the chat box doesn't open in time, letters land as keybinds.
+
+- [ ] Recording, then stopping: the chat box opens and the message is typed in
+      full, with nothing typed outside the box (no walking, no spells).
+- [ ] The message waits for you to press Enter. With "Send it straight away" on,
+      it sends by itself.
+- [ ] "Guild, test" goes to guild chat as `/g Test`. "Whisper Name, hi" opens a
+      whisper. With channel words off, both are typed as said.
+- [ ] A long message (over 255 characters) with auto-send arrives as several messages.
+- [ ] Windows: note whether it types into the game at all, and whether the game
+      runs as administrator.
+
+## Steam Deck
+
+Set up in Desktop Mode first (see the README), then play in Game Mode with
+`--headless -- %command%` in the game's launch options.
+
+- [ ] Settings in Desktop Mode say "Steam Deck controller found". Setting a
+      button shows its name; check each back button (L4, R4, L5, R5) shows the
+      right one.
+- [ ] In Game Mode the rising "ready" chime plays a few seconds after the game starts.
+- [ ] Holding the button records (chime), letting go types the message into chat.
+- [ ] Steam Input and the game's controller layout keep working normally.
+- [ ] Dictator exits when the game exits (check `pgrep -a dictator` in Desktop Mode).
+- [ ] Note the seconds from letting go to the message appearing, with the model used.
+
 ## Settings
 
 - [ ] Changing a hotkey takes effect immediately. A hotkey already taken by

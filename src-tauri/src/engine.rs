@@ -6,11 +6,12 @@
 //! The engine knows nothing about Tauri; it reports back through [`Host`].
 
 use crate::audio::{Recorder, SAMPLE_RATE};
-use crate::config::Config;
+use crate::config::{Config, Output};
 use crate::draft::Draft;
 use crate::sound::Chime;
 use crate::stt::Transcriber;
 use crate::text::{self, Outcome};
+use crate::typer::{self, Typer};
 use anyhow::Result;
 use serde::Serialize;
 use std::sync::Arc;
@@ -96,7 +97,7 @@ impl Engine {
         let jobs = spawn_worker(tx.clone());
         let actor_tx = tx.clone();
         thread::Builder::new().name("engine".into()).spawn(move || {
-            Actor {
+            let mut actor = Actor {
                 config: Arc::new(config),
                 host,
                 draft,
@@ -109,8 +110,10 @@ impl Engine {
                 msg: String::new(),
                 tx: actor_tx,
                 jobs,
-            }
-            .run(rx)
+                typer: None,
+            };
+            actor.open_typer();
+            actor.run(rx)
         })?;
         Ok(Self { tx })
     }
@@ -131,6 +134,8 @@ enum Msg {
     Configure(Config),
     Loaded(Result<Transcriber>),
     Transcribed(Result<String>),
+    /// Something went wrong off the engine thread (typing).
+    Error(String),
 }
 
 struct Job {
@@ -179,6 +184,8 @@ struct Actor<H: Host> {
     msg: String,
     tx: Sender<Msg>,
     jobs: Sender<Job>,
+    /// Open while the output is game chat.
+    typer: Option<Typer>,
 }
 
 impl<H: Host> Actor<H> {
@@ -200,6 +207,7 @@ impl<H: Host> Actor<H> {
                     self.last_used = Instant::now();
                     self.transcribed(result);
                 }
+                Ok(Msg::Error(e)) => self.msg = e,
                 Err(RecvTimeoutError::Timeout) => self.idle_timeout(),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
@@ -237,6 +245,26 @@ impl<H: Host> Actor<H> {
             self.msg = "Model changed. Turn on again to load it".into();
         }
         self.config = Arc::new(config);
+        self.open_typer();
+    }
+
+    /// Opens the keyboard when the output is game chat (and closes it when
+    /// not). Done ahead of time: a new keyboard needs a moment before use.
+    fn open_typer(&mut self) {
+        if self.config.output != Output::Chat {
+            self.typer = None;
+            return;
+        }
+        if self.typer.is_some() {
+            return;
+        }
+        let tx = self.tx.clone();
+        match Typer::spawn(move |e| {
+            let _ = tx.send(Msg::Error(e));
+        }) {
+            Ok(t) => self.typer = Some(t),
+            Err(e) => self.msg = format!("Can't type into games: {e:#}"),
+        }
     }
 
     fn command(&mut self, command: Command) {
@@ -294,7 +322,10 @@ impl<H: Host> Actor<H> {
 
     fn start(&mut self) {
         if self.model.is_none() {
-            self.msg = if self.loading { "Still loading…" } else { "Dictator is off" }.into();
+            // Recording while off turns it on, so one button is enough
+            // (handy on a controller). This press is spent loading.
+            self.msg = if self.loading { "Still loading…" } else { "Turning on, try again in a moment" }.into();
+            self.turn_on();
             return;
         }
         if self.recorder.is_recording() {
@@ -321,14 +352,37 @@ impl<H: Host> Actor<H> {
     fn transcribed(&mut self, result: Result<String>) {
         self.pending -= 1;
         match result.map(|raw| text::process(&raw)) {
+            Ok(Outcome::Append(text)) if self.config.output == Output::Chat => self.chat(&text),
             Ok(Outcome::Append(text)) => {
                 if let Err(e) = self.draft.append(&text) {
                     self.msg = format!("Couldn't save: {e}");
                 }
             }
+            Ok(Outcome::Undo) if self.config.output == Output::Chat => {
+                self.msg = "Already typed, can't undo in chat".into();
+            }
             Ok(Outcome::Undo) => self.undo(),
             Ok(Outcome::Nothing) => self.msg = "Heard nothing".into(),
             Err(e) => self.msg = format!("Transcription failed: {e:#}"),
+        }
+    }
+
+    fn chat(&mut self, text: &str) {
+        let Some(typer) = &self.typer else {
+            self.msg = "Can't type into games here, see settings".into();
+            return;
+        };
+        let lines = text::chat_lines(text, self.config.chat_channel_words);
+        // Without auto-send only one message fits in the chat box.
+        let send = self.config.chat_auto_send;
+        let n = if send { lines.len() } else { 1 };
+        if lines.len() > n {
+            self.msg = format!("Too long for one message, typed the first {} characters", text::CHAT_LIMIT);
+        } else if let Some(first) = lines.first() {
+            self.msg = format!("Typed: {first}");
+        }
+        for text in lines.into_iter().take(n) {
+            typer.send(typer::Line { text, send });
         }
     }
 

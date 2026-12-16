@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import Shortcut from "./Shortcut.svelte";
+  import ControllerButtons from "./ControllerButtons.svelte";
 
   // Mirrors config::Settings, engine::Snapshot and lib.rs Environment.
   type Hotkeys = { record: string; power: string; copy: string; undo: string; overlay: string };
@@ -17,7 +18,13 @@
     startOnLogin: boolean;
     draftDir: string | null;
     model: string | null;
+    output: "draft" | "chat";
+    chatAutoSend: boolean;
+    chatChannelWords: boolean;
+    controllerButtons: string[];
+    controllerMode: "toggle" | "hold";
   };
+  type ControllerState = "unsupported" | "missing" | "busy" | "connected";
   type Status = "off" | "loading" | "ready" | "recording" | "transcribing";
   type Snapshot = { status: Status; text: string; words: number; msg: string };
   type HotkeyStatus = { native: boolean; errors: string[] };
@@ -42,6 +49,14 @@
   let download = $state<{ id: string; done: number; total: number } | null>(null);
   let downloadError = $state("");
   let copied = $state(false);
+  let controller = $state<ControllerState>("missing");
+
+  const controllerLabel: Record<ControllerState, string> = {
+    unsupported: "",
+    missing: "No Steam Deck controller found.",
+    busy: "Another copy of Dictator (started with a game) is using the controller. It hands over when it exits.",
+    connected: "Steam Deck controller found.",
+  };
 
   const statusLabel: Record<Status, string> = {
     off: "Off",
@@ -80,11 +95,17 @@
     invoke<HotkeyStatus>("get_hotkey_status").then((h) => (hotkeyStatus = h));
     invoke<Snapshot | null>("get_state").then((s) => s && applyState(s));
     invoke<ModelEntry[]>("list_models").then((m) => (models = m));
+    const pollController = () => invoke<ControllerState>("controller_state").then((c) => (controller = c));
+    pollController();
+    const controllerTimer = setInterval(pollController, 3000);
     const unlisten = [
       listen<Snapshot>("state", (e) => applyState(e.payload)),
       listen<{ id: string; done: number; total: number }>("model-download", (e) => (download = e.payload)),
     ];
-    return () => unlisten.forEach((u) => u.then((f) => f()));
+    return () => {
+      clearInterval(controllerTimer);
+      unlisten.forEach((u) => u.then((f) => f()));
+    };
   });
 
   function applyState(s: Snapshot) {
@@ -230,6 +251,45 @@
     </section>
 
     <section>
+      <h2>Where the text goes</h2>
+      <label class="check"><input type="radio" bind:group={settings.output} value="draft" onchange={save} /> Into the draft: shown in the overlay, copy it into your document later</label>
+      <label class="check"><input type="radio" bind:group={settings.output} value="chat" onchange={save} /> Into the game's chat: Dictator presses Enter to open the chat box, then types what you said</label>
+      {#if settings.output === "chat"}
+        <div class="indent">
+          <label class="check"><input type="checkbox" bind:checked={settings.chatAutoSend} onchange={save} /> Send it straight away (otherwise you check it and press Enter yourself)</label>
+          <label class="check"><input type="checkbox" bind:checked={settings.chatChannelWords} onchange={save} /> Channel words: start with "guild", "party", "raid", "officer", "say", "yell", "reply" or "whisper <em>name</em>" to pick where it goes</label>
+          <p class="hint">
+            Don't open the chat box yourself first: Dictator's Enter would send what's in it. A message longer than 255
+            characters is split into several when sending straight away, and cut off otherwise. On Linux, Dictator types
+            with a US keyboard layout and drops accents (é becomes e).
+          </p>
+        </div>
+      {/if}
+    </section>
+
+    {#if controller !== "unsupported"}
+      <section>
+        <h2>Controller</h2>
+        <p class="hint status">{controllerLabel[controller]}</p>
+        <div class="row">
+          <span>Recording button</span>
+          <ControllerButtons bind:value={settings.controllerButtons} onchange={save} />
+        </div>
+        <div class="row">
+          <span>Button works as</span>
+          <label><input type="radio" bind:group={settings.controllerMode} value="hold" onchange={save} /> Hold to talk</label>
+          <label><input type="radio" bind:group={settings.controllerMode} value="toggle" onchange={save} /> Press to start, press again to stop</label>
+        </div>
+        <p class="hint">
+          Hold several buttons together for a combo. Steam still sends the button's own binding to the game, so set that
+          button to nothing in the game's Steam controller layout. In Game Mode, start Dictator with the game: add
+          <code>{env?.exe} --headless -- %command%</code> to the game's launch options in Steam. It turns on with the
+          game and plays a rising chime when it's ready to listen.
+        </p>
+      </section>
+    {/if}
+
+    <section>
       <h2>Overlay</h2>
       <label class="check"><input type="checkbox" bind:checked={settings.overlayEnabled} onchange={save} /> Show the overlay while Dictator is on</label>
       <div class="row">
@@ -358,4 +418,6 @@
   .model .pill { margin-left: 6px; }
   progress { width: 60%; vertical-align: middle; margin-right: 8px; }
   .warn button { margin-top: 8px; }
+  .indent { margin-left: 24px; }
+  .status { margin: 0 0 4px; }
 </style>

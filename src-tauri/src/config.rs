@@ -20,6 +20,16 @@ pub enum HotkeyMode {
     Hold,
 }
 
+/// Where transcribed text goes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Output {
+    /// Appended to draft.txt (and shown in the overlay).
+    Draft,
+    /// Typed into the game's chat: Enter, the text, and optionally Enter again.
+    Chat,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OverlayPosition {
@@ -69,6 +79,15 @@ pub struct Settings {
     pub draft_dir: Option<PathBuf>,
     /// None = the default model in the data directory.
     pub model: Option<PathBuf>,
+    pub output: Output,
+    /// Chat output: press Enter after typing, so the message goes out by itself.
+    pub chat_auto_send: bool,
+    /// Chat output: "guild ...", "party ...", "whisper Bob ..." pick the channel.
+    pub chat_channel_words: bool,
+    /// Controller buttons that record, all held together ("L5", or "L4"+"R4").
+    /// Empty = no controller hotkey. Names are in [`crate::controller::BUTTONS`].
+    pub controller_buttons: Vec<String>,
+    pub controller_mode: HotkeyMode,
 }
 
 impl Default for Settings {
@@ -84,6 +103,11 @@ impl Default for Settings {
             start_on_login: false,
             draft_dir: None,
             model: None,
+            output: Output::Draft,
+            chat_auto_send: false,
+            chat_channel_words: true,
+            controller_buttons: Vec::new(),
+            controller_mode: HotkeyMode::Hold,
         }
     }
 }
@@ -122,6 +146,9 @@ pub struct Config {
     pub model: PathBuf,
     pub language: String,
     pub auto_off: Option<Duration>,
+    pub output: Output,
+    pub chat_auto_send: bool,
+    pub chat_channel_words: bool,
 }
 
 impl Config {
@@ -153,6 +180,9 @@ impl Config {
             language: std::env::var("DICTATOR_LANG").unwrap_or_else(|_| s.language.clone()),
             auto_off: (s.auto_off_minutes > 0)
                 .then(|| Duration::from_secs(u64::from(s.auto_off_minutes) * 60)),
+            output: s.output,
+            chat_auto_send: s.chat_auto_send,
+            chat_channel_words: s.chat_channel_words,
         }
     }
 

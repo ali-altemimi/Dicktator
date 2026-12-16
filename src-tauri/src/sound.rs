@@ -10,6 +10,8 @@ pub enum Chime {
     Start,
     /// Two falling notes: "got it".
     Stop,
+    /// A low note then an octave up: "turned on, ready to listen".
+    Ready,
 }
 
 impl Chime {
@@ -17,6 +19,7 @@ impl Chime {
         match self {
             Chime::Start => [660.0, 880.0],
             Chime::Stop => [880.0, 660.0],
+            Chime::Ready => [523.0, 1046.0],
         }
     }
 }
