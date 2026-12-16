@@ -6,7 +6,9 @@
 //! Started as a game's Steam launch option it runs that game too, and exits
 //! when the game does:
 //!
-//!     /path/to/Dictator.AppImage --headless -- %command%
+//! ```text
+//! /path/to/Dictator.AppImage --headless -- %command%
+//! ```
 //!
 //! It turns on (loads the model) at once, plays the "ready" chime when it can
 //! listen, and logs to stderr.
